@@ -158,6 +158,14 @@
     .config-status .indicator.active {
       background: #4CAF50;
     }
+    select, input[type="url"], input[type="text"] {
+      width: 100%;
+      padding: 8px;
+      border: 1px solid #d0d0d0;
+      border-radius: 4px;
+      box-sizing: border-box;
+    }
+    #testButton { margin-bottom: 8px; }
   </style>
 </head>
 <body>
@@ -167,28 +175,34 @@
   </h1>
 
   <div class="section">
-    <label for="provider">AI Provider *</label>
-    <select id="provider" style="width: 100%; padding: 8px; border: 1px solid #d0d0d0; border-radius: 4px; font-size: 14px; box-sizing: border-box;">
-      <option value="openai">OpenAI (GPT-4o)</option>
-      <option value="gemini">Google Gemini (2.5 Pro)</option>
-      <option value="anthropic">Anthropic Claude (Sonnet 4.6 / Opus 4.7)</option>
+    <label for="mode">Inference mode</label>
+    <select id="mode">
+      <option value="cloud">Cloud API</option>
+      <option value="local">Local / Self-hosted</option>
     </select>
-    <div class="help-text">Claude Sonnet 4.6 is a strong default for multi-page paper grading without Gemini's thinking-budget pitfalls</div>
+    <div class="help-text" id="modeHelp"></div>
   </div>
 
   <div class="section">
-    <label for="model">Model *</label>
-    <select id="model" style="width: 100%; padding: 8px; border: 1px solid #d0d0d0; border-radius: 4px; font-size: 14px; box-sizing: border-box;"></select>
+    <label for="provider">Provider</label>
+    <select id="provider"></select>
+  </div>
+
+  <div class="section" id="endpointSection" hidden>
+    <label for="endpoint">Server base URL</label>
+    <input type="url" id="endpoint">
   </div>
 
   <div class="section">
-    <label for="apiKey"><span id="apiKeyLabel">API Key</span> *</label>
-    <input type="password" id="apiKey" placeholder="sk-proj-... or AIza...">
-    <div class="help-text" id="apiKeyHelp">Your API key is stored locally and never shared</div>
-    <div class="config-status">
-      <div class="indicator" id="apiKeyIndicator"></div>
-      <span id="apiKeyStatus">Not configured</span>
-    </div>
+    <label for="model">Vision model</label>
+    <input type="text" id="model" list="modelOptions" required>
+    <datalist id="modelOptions"></datalist>
+  </div>
+
+  <div class="section">
+    <label for="apiKey" id="apiKeyLabel">API key</label>
+    <input type="password" id="apiKey" autocomplete="off">
+    <div class="help-text">Saved on this Chrome profile and sent only to the selected provider.</div>
   </div>
 
   <div class="section">
@@ -203,13 +217,15 @@
       <input type="file" id="answerKeyFiles" accept="image/*" multiple>
     </div>
     <div class="help-text">Upload answer key as images (PNG, JPG) - AI will compare student work against this</div>
-    <div class="help-text" style="margin-top: 8px; color: #FF9800;">💡 Tip: Convert PDF to images first (e.g., use PDF to PNG converter online)</div>
+    <div class="help-text" style="margin-top: 8px; color: #FF9800;">💡 Tip: Convert PDF to images first on your device</div>
     <div id="answerKeyList"></div>
+    <label><input type="checkbox" id="clearAnswerKey"> Remove the saved answer key</label>
   </div>
 
   <div class="section">
-    <button id="saveButton">Save Configuration</button>
-    <div id="statusMessage" class="status"></div>
+    <button id="testButton" disabled>Test connection and vision</button>
+    <button id="saveButton" disabled>Save Configuration</button>
+    <div id="statusMessage" class="status" role="status"></div>
   </div>
 
   <div class="section">
@@ -225,11 +241,11 @@
   <div class="section">
     <h3 style="font-size: 14px; margin-bottom: 8px;">How to Use</h3>
     <ol style="font-size: 12px; color: #666; margin: 0; padding-left: 20px;">
-      <li>Configure your OpenAI API key above</li>
+      <li>Select an inference mode and save your settings</li>
       <li>Go to Gradescope grading interface</li>
       <li>Select the question you want to grade</li>
       <li>Click the "AI Grade All" button that appears</li>
-      <li>Watch as it grades all students automatically!</li>
+      <li>Review each suggestion and approve, skip, or stop.</li>
     </ol>
     <div class="help-text" style="margin-top: 10px;">
       📄 <strong>Multi-page papers:</strong> When the submission shows "page X of Y" with Y &gt; 1
@@ -239,6 +255,7 @@
     </div>
   </div>
 
+  <script src="inference.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

@@ -156,3 +156,29 @@
     font-size: 14px;
   }
 }
+
+#ai-grader-review {
+  width: min(36rem, 90vw);
+  max-height: 80vh;
+  overflow: auto;
+  padding: 1.25rem;
+  border: 1px solid #a2adb8;
+  border-radius: 8px;
+  background: white;
+  color: #17222e;
+  overflow-wrap: anywhere;
+}
+
+#ai-grader-review::backdrop {
+  background: rgb(20 30 40 / 48%);
+}
+
+#ai-grader-review button {
+  margin: 0.5rem 0.5rem 0 0;
+  padding: 0.45rem 0.75rem;
+}
+
+#ai-grader-review .ai-grader-review-warning {
+  color: #8a3008;
+  font-weight: 600;
+}

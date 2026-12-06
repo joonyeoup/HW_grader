@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Gradescope AI Grader",
-  "version": "1.0.1",
-  "description": "AI-powered homework grading assistant for Gradescope using GPT-4 Vision",
+  "version": "1.1.0",
+  "description": "Review AI-generated Gradescope rubric suggestions from cloud or self-hosted vision models.",
   "permissions": [
     "storage",
     "activeTab",
@@ -28,8 +28,12 @@
         "https://www.gradescope.com/*",
         "https://gradescope.com/*"
       ],
-      "js": ["content.js"],
-      "css": ["styles.css"]
+      "js": [
+        "content.js"
+      ],
+      "css": [
+        "styles.css"
+      ]
     }
   ],
   "action": {
@@ -47,8 +51,13 @@
   },
   "web_accessible_resources": [
     {
-      "resources": ["inject-image-converter.js"],
-      "matches": ["https://www.gradescope.com/*", "https://gradescope.com/*"]
+      "resources": [
+        "inject-image-converter.js"
+      ],
+      "matches": [
+        "https://www.gradescope.com/*",
+        "https://gradescope.com/*"
+      ]
     }
   ],
   "declarative_net_request": {
@@ -59,5 +68,12 @@
         "path": "rules.json"
       }
     ]
-  }
+  },
+  "minimum_chrome_version": "102",
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*",
+    "http://[::1]/*"
+  ]
 }

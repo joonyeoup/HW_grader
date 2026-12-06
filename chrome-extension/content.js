@@ -3,22 +3,18 @@
  * Injects UI and automates grading workflow
  */
 
-console.log('Gradescope AI Grader: Content script loaded');
 
 // State management
 let isGrading = false;
 let isPaused = false;
-let currentProgress = { current: 0, total: 0, question: '' };
 
 // Main initialization
 function init() {
   // Check if we're on a grading page
   if (!isGradingPage()) {
-    console.log('Not on grading page');
     return;
   }
 
-  console.log('On Gradescope grading page - injecting UI');
 
   // Wait for page to fully load
   setTimeout(() => {
@@ -45,11 +41,9 @@ function injectAIGraderButton() {
                       document.querySelector('.row')?.querySelector('.col-md-4');
 
   if (!rubricPanel) {
-    console.error('Could not find rubric panel to inject button');
     return;
   }
 
-  console.log('Found rubric panel:', rubricPanel.className);
 
   // Create button container
   const container = document.createElement('div');
@@ -70,7 +64,8 @@ function injectAIGraderButton() {
         </div>
         <div class="progress-text">Ready</div>
       </div>
-      <div id="ai-grader-status" class="status-text"></div>
+      <div id="ai-grader-mode" class="status-text"></div>
+      <div id="ai-grader-status" class="status-text" role="status"></div>
     </div>
   `;
 
@@ -81,7 +76,6 @@ function injectAIGraderButton() {
   document.getElementById('ai-grade-button').addEventListener('click', startAIGrading);
   document.getElementById('ai-pause-button').addEventListener('click', pauseAIGrading);
 
-  console.log('AI Grader button injected');
 }
 
 // Setup keyboard shortcuts
@@ -107,306 +101,206 @@ async function startAIGrading() {
     return;
   }
 
-  // Check if extension context is valid
-  try {
-    await chrome.runtime.sendMessage({ action: 'ping' });
-  } catch (error) {
-    if (error.message.includes('Extension context invalidated')) {
-      updateStatus('❌ Extension was reloaded. Please REFRESH this page (F5) and try again.', 'error');
-      alert('⚠️ Extension Update Detected\n\nThe extension was reloaded. Please:\n1. Refresh this page (press F5)\n2. Click "AI Grade All" again');
-      return;
-    }
-  }
-
-  // Check if API key is configured
-  let syncConfig, localConfig;
-  try {
-    // API key and rubric from sync storage
-    syncConfig = await chrome.storage.sync.get(['apiKey', 'rubricText']);
-    // Answer key images from local storage (large data)
-    localConfig = await chrome.storage.local.get(['answerKeyImages']);
-  } catch (error) {
-    if (error.message.includes('Extension context invalidated')) {
-      updateStatus('❌ Extension was reloaded. Please REFRESH this page (F5) and try again.', 'error');
-      alert('⚠️ Extension Update Detected\n\nThe extension was reloaded. Please:\n1. Refresh this page (press F5)\n2. Click "AI Grade All" again');
-      return;
-    }
-    throw error;
-  }
-
-  // Combine configs
-  const config = {
-    apiKey: syncConfig.apiKey,
-    rubricText: syncConfig.rubricText,
-    answerKeyImages: localConfig.answerKeyImages
-  };
-
-  console.log('🔑 CONFIG LOADED FROM STORAGE:');
-  console.log('  - Has API key?', !!config.apiKey);
-  console.log('  - Has rubric text?', !!config.rubricText);
-  console.log('  - Has answer key images?', !!config.answerKeyImages);
-  console.log('  - Answer key count:', config.answerKeyImages?.length || 0);
-  console.log('  - Full config object:', config);
-  if (config.answerKeyImages && config.answerKeyImages.length > 0) {
-    console.log('  - First image preview:', config.answerKeyImages[0].substring(0, 100) + '...');
-  }
-
-  if (!config.apiKey) {
-    updateStatus('❌ Please configure API key in extension popup', 'error');
-    return;
-  }
-
-  if (!config.answerKeyImages || config.answerKeyImages.length === 0) {
-    console.error('❌❌❌ CRITICAL: NO ANSWER KEY IMAGES FOUND IN STORAGE! ❌❌❌');
-    console.error('The AI will grade WITHOUT comparing to a solution - this will cause INCORRECT grading!');
-    console.error('');
-    console.error('🔧 TO FIX THIS:');
-    console.error('  1. Click the extension icon (top-right corner of Chrome)');
-    console.error('  2. Scroll to "Answer Key / Solution" section');
-    console.error('  3. Click "Choose Files" and select your answer key images');
-    console.error('  4. Click the blue "Save Configuration" button');
-    console.error('  5. Refresh this page (F5) and try again');
-    console.error('');
-
-    updateStatus('❌ CRITICAL: No answer key uploaded - AI will grade INCORRECTLY!', 'error');
-
-    const proceed = confirm(
-      '⚠️ ANSWER KEY NOT FOUND!\n\n' +
-      'The extension has no answer key uploaded.\n' +
-      'The AI will grade without comparing to the correct solution.\n\n' +
-      'This will result in INCORRECT grading!\n\n' +
-      'Do you want to:\n' +
-      '• Click "Cancel" to stop and upload answer key first (RECOMMENDED)\n' +
-      '• Click "OK" to continue anyway (NOT RECOMMENDED)'
-    );
-
-    if (!proceed) {
-      throw new Error('Grading cancelled - please upload answer key first');
-    }
-
-    updateStatus('⚠️ Proceeding WITHOUT answer key - expect incorrect grading!', 'warning');
-    await sleep(2000);
-  } else {
-    console.log('✅✅✅ ANSWER KEY LOADED SUCCESSFULLY! ✅✅✅');
-    console.log('  - Number of pages:', config.answerKeyImages.length);
-    console.log('  - First page size:', config.answerKeyImages[0].length, 'characters');
-    updateStatus(`✅ Using answer key (${config.answerKeyImages.length} pages) for comparison`, 'info');
-    await sleep(1000);
-  }
-
   isGrading = true;
   isPaused = false;
-
-  // Show progress UI
-  document.getElementById('ai-grader-progress').style.display = 'block';
-  document.getElementById('ai-grade-button').style.display = 'none';
-  document.getElementById('ai-pause-button').style.display = 'inline-block';
-
-  updateStatus('🚀 Starting AI grading...', 'info');
+  const gradeButton = document.getElementById('ai-grade-button');
+  const pauseButton = document.getElementById('ai-pause-button');
+  gradeButton.style.display = 'none';
+  pauseButton.style.display = 'inline-block';
 
   try {
-    await runGradingLoop(config);
-  } catch (error) {
-    console.error('Grading error:', error);
-    updateStatus(`❌ Error: ${error.message}`, 'error');
-  } finally {
-    isGrading = false;
-    document.getElementById('ai-grade-button').style.display = 'inline-block';
-    document.getElementById('ai-pause-button').style.display = 'none';
-  }
-}
-
-// Pause grading
-function pauseAIGrading() {
-  isPaused = true;
-  updateStatus('⏸️ Paused - Click "AI Grade All" to resume', 'warning');
-  document.getElementById('ai-grade-button').style.display = 'inline-block';
-  document.getElementById('ai-pause-button').style.display = 'none';
-}
-
-// Main grading loop
-async function runGradingLoop(config) {
-  // Extract current question
-  const question = getCurrentQuestion();
-  if (!question) {
-    throw new Error('Could not detect current question');
-  }
-
-  updateStatus(`📝 Grading question: ${question}`, 'info');
-
-  // Get rubric items for this question
-  const rubricItems = extractRubricItems();
-  if (rubricItems.length === 0) {
-    throw new Error('No rubric items found');
-  }
-
-  console.log('Rubric items:', rubricItems);
-
-  // Determine total number of students
-  const totalStudents = await getTotalStudents();
-  currentProgress = { current: 0, total: totalStudents, question };
-
-  updateProgress(0, totalStudents);
-
-  // Grade each student
-  for (let i = 0; i < totalStudents; i++) {
-    if (isPaused) {
-      updateStatus('⏸️ Paused', 'warning');
+    const config = await chrome.runtime.sendMessage({ action: 'gradingStatus' });
+    if (config?.error) throw new Error(config.error);
+    if (!config?.revision) throw new Error('Save inference settings from the extension popup first.');
+    if (!config.hasAnswerKey && !confirm('No answer key is configured. Continue with the rubric alone?')) {
+      updateStatus('Grading stopped.', 'warning');
       return;
     }
+    document.getElementById('ai-grader-progress').style.display = 'block';
+    document.getElementById('ai-grader-mode').textContent =
+      `${config.mode === 'local' ? 'Local / Self-hosted' : 'Cloud API'} · ${config.model}`;
+    await runGradingLoop(config);
+  } catch (error) {
+    const message = error.message.includes('Extension context invalidated')
+      ? 'The extension was reloaded. Refresh Gradescope and try again.'
+      : error.message;
+    updateStatus(`Grading stopped. ${message}`, 'error');
+  } finally {
+    isGrading = false;
+    gradeButton.style.display = 'inline-block';
+    pauseButton.style.display = 'none';
+  }
+}
 
-    currentProgress.current = i + 1;
-    updateProgress(i + 1, totalStudents);
-    updateStatus(`🤖 Grading student ${i + 1}/${totalStudents}...`, 'info');
+function pauseAIGrading() {
+  if (!isGrading) return;
+  isPaused = true;
+  const review = document.getElementById('ai-grader-review');
+  if (review?.open) review.close('stop');
+  updateStatus('Grading stopped. Start again to resume.', 'warning');
+}
 
-    try {
-      // Extract student submission
-      const submissionData = await extractSubmissionData();
+async function runGradingLoop(config) {
+  const question = getCurrentQuestion();
+  if (!question) throw new Error('Could not detect the current question.');
+  const totalStudents = await getTotalStudents();
+  let reviewed = 0;
+  let applied = 0;
+  updateProgress(0, totalStudents);
 
-      // Re-extract rubric items for current page (in case page reloaded)
-      const currentRubricItems = extractRubricItems();
-      if (currentRubricItems.length === 0) {
-        throw new Error('No rubric items found on current page');
-      }
-      console.log(`Found ${currentRubricItems.length} rubric items on current page`);
+  for (let i = 0; i < totalStudents; i++) {
+    if (isPaused) return;
+    updateStatus(`Preparing suggestion ${i + 1}/${totalStudents}…`);
+    const submissionUrl = location.href;
+    const submissionData = await extractSubmissionData();
+    if (isPaused) return;
+    const rubric = extractRubricItems();
+    if (!rubric.length) throw new Error('No rubric items found.');
+    const currentImage = findCurrentPageImage();
+    const currentSrc = currentImage?.src;
+    const rubricState = items => JSON.stringify(items.map(({ label, points, element }) =>
+      [label, points, rubricItemSelected(element)]));
+    const initialState = rubricState(rubric);
+    const sameSubmission = () => {
+      const image = findCurrentPageImage();
+      return location.href === submissionUrl && getCurrentQuestion() === question &&
+        (currentSrc ? image?.src === currentSrc : image === currentImage);
+    };
+    if (!sameSubmission()) throw new Error('The submission changed during capture. Restart grading.');
 
-      // Send to background script for AI grading
-      console.log('═══════════════════════════════════════════════════════');
-      console.log('📤 SENDING TO AI FOR GRADING:');
-      console.log('  - Student:', submissionData.studentName);
-      console.log('  - Images in submission:', submissionData.images?.length || 0);
-      console.log('  - Question:', question);
-      console.log('  - Rubric items available:', currentRubricItems.length);
-      console.log('');
-      console.log('🔑 ANSWER KEY CHECK (from content.js):');
-      console.log('  - config.answerKeyImages exists?', !!config.answerKeyImages);
-      console.log('  - config.answerKeyImages is array?', Array.isArray(config.answerKeyImages));
-      console.log('  - config.answerKeyImages length:', config.answerKeyImages?.length || 0);
-      if (config.answerKeyImages && config.answerKeyImages.length > 0) {
-        console.log('  ✅ ANSWER KEY WILL BE SENT TO AI');
-        console.log('  - First image size:', config.answerKeyImages[0].length, 'characters');
-        console.log('  - First 50 chars:', config.answerKeyImages[0].substring(0, 50));
-      } else {
-        console.error('  ❌❌❌ NO ANSWER KEY - AI WILL GRADE WITHOUT SOLUTION! ❌❌❌');
-        console.error('  ⚠️ You MUST upload answer key via extension popup!');
-      }
-      console.log('═══════════════════════════════════════════════════════');
+    const result = await gradeSubmission(submissionData, rubric, question, config);
+    if (isPaused) return;
+    if (!sameSubmission() || rubricState(extractRubricItems()) !== initialState) {
+      throw new Error('The submission or rubric changed while the model was working. Restart grading.');
+    }
+    const indexes = result.rubricItemIndexes;
+    const proposed = new Set(indexes);
+    const warnings = [...result.warnings];
+    if (rubric.some((item, index) => rubricItemSelected(item.element) && !proposed.has(index))) {
+      warnings.push('This submission already has different rubric selections. Review it manually.');
+    }
+    const comment = result.comment;
+    const commentField = findCommentTextarea();
+    const existingComment = commentField?.value?.trim();
+    if (comment && !commentField) {
+      warnings.push('The student comment field is unavailable. Review this submission manually.');
+    } else if (comment && existingComment && existingComment !== comment) {
+      warnings.push('This submission already has a different comment. Review it manually.');
+    }
 
-      const result = await gradeSubmission(submissionData, currentRubricItems, question, config);
-
-      const rubricIndexes = result.rubricItemIndexes || [result.rubricItemIndex]; // back-compat
-      console.log('═══════════════════════════════════════════════════════');
-      console.log('📥 AI GRADING RESULT:');
-      console.log('  - Selected indexes:', rubricIndexes);
-      console.log('  - Selected items:', rubricIndexes.map(idx =>
-        currentRubricItems[idx] ? `[${idx}] ${currentRubricItems[idx].label}` : `[${idx}] INVALID`
-      ).join(', '));
-      console.log('  - AI reasoning:', result.reasoning);
-      console.log('═══════════════════════════════════════════════════════');
-
-      if (result.skipped || rubricIndexes.length === 0) {
-        // Filler page / no submission with no matching rubric — leave ungraded
-        // so the human can review. Don't waste a 5s save-wait.
-        console.log(`⏭️ Skipping student ${i + 1} for manual review (${result.reasoning})`);
-        updateStatus(`⏭️ Student ${i + 1} skipped for manual review (no submission detected)`, 'warning');
-      } else {
-        for (const index of rubricIndexes) {
-          await selectRubricItem(index, currentRubricItems);
-          await sleep(300);
+    const decision = await reviewSuggestion(question, rubric, result, comment, warnings);
+    if (isPaused || decision === 'stop') {
+      updateStatus('Grading stopped.', 'warning');
+      return;
+    }
+    if (!sameSubmission() || rubricState(extractRubricItems()) !== initialState) {
+      throw new Error('The submission or rubric changed during review. Restart grading.');
+    }
+    if (decision === 'approve') {
+      const rubricDefinition = items => JSON.stringify(items.map(({ label, points }) => [label, points]));
+      const reviewedDefinition = rubricDefinition(rubric);
+      for (const index of indexes) {
+        const currentRubric = extractRubricItems();
+        if (!sameSubmission() || rubricDefinition(currentRubric) !== reviewedDefinition) {
+          throw new Error('The submission or rubric changed while applying the grade.');
         }
-        // Suppress comment on perfect scores — if every selected rubric item
-        // is full credit (points >= 0), skip writing anything regardless of
-        // what the AI returned.
-        const isPerfect = rubricIndexes.every(idx => {
-          const raw = currentRubricItems[idx]?.points;
-          if (raw === undefined || raw === null) return false;
-          const n = parseFloat(String(raw).replace(/[^\d.\-]/g, ''));
-          return Number.isFinite(n) && n >= 0;
-        });
-        if (result.comment && !isPerfect) {
-          await writeStudentComment(result.comment);
-          await sleep(300);
-        } else if (isPerfect) {
-          console.log('💬 Perfect score — no comment written');
-        }
-        console.log('Waiting for Gradescope to auto-save (5 seconds)...');
-        await sleep(5000);
+        await selectRubricItem(index);
       }
-
-      // Move to next student
-      if (i < totalStudents - 1) {
-        await clickNextButton();
-        await waitForNewSubmission(4000);
+      if (!sameSubmission()) throw new Error('The submission changed while applying the grade.');
+      if (comment && (findCommentTextarea()?.value?.trim() !== existingComment ||
+          !await writeStudentComment(comment, sameSubmission))) {
+        throw new Error('Rubric selections were applied, but the comment could not be saved. Check this submission.');
       }
-
-    } catch (error) {
-      console.error(`Error grading student ${i + 1}:`, error);
-
-      // Check if extension was invalidated
-      if (error.message && error.message.includes('Extension context invalidated')) {
-        updateStatus('❌ Extension was reloaded. Please REFRESH this page (F5) and try again.', 'error');
-        alert('⚠️ Extension Update Detected\n\nThe extension was reloaded during grading. Please:\n1. Refresh this page (press F5)\n2. Resume grading from where you left off');
-        return; // Stop grading
-      }
-
-      updateStatus(`⚠️ Error on student ${i + 1}: ${error.message}`, 'warning');
-
-      // Continue to next student after error — same wait as happy path,
-      // otherwise the next student's submission isn't loaded yet
-      if (i < totalStudents - 1) {
-        await clickNextButton();
-        await waitForNewSubmission(4000);
-      }
+      applied++;
+      await sleep(5000);
+    }
+    reviewed++;
+    updateProgress(reviewed, totalStudents);
+    if (i < totalStudents - 1) {
+      if (isPaused) return;
+      if (!sameSubmission()) throw new Error('The current submission changed before advancing.');
+      await clickNextButton();
+      await waitForNewSubmission(submissionUrl, currentSrc);
     }
   }
+  updateStatus(`Reviewed ${reviewed} suggestions. Applied ${applied} grades.`, 'success');
+}
 
-  updateStatus(`✅ Completed grading ${totalStudents} students on ${question}!`, 'success');
-  updateProgress(totalStudents, totalStudents);
+function reviewSuggestion(question, rubric, result, comment, warnings) {
+  const dialog = document.createElement('dialog');
+  dialog.id = 'ai-grader-review';
+  const addText = (tag, text) => {
+    const element = document.createElement(tag);
+    element.textContent = text;
+    dialog.append(element);
+    return element;
+  };
+  addText('h2', 'Review proposed grade').id = 'ai-grader-review-heading';
+  dialog.setAttribute('aria-labelledby', 'ai-grader-review-heading');
+  addText('p', question);
+  const list = addText('ul', '');
+  for (const index of result.rubricItemIndexes) {
+    const item = document.createElement('li');
+    item.textContent = `${rubric[index].label} (${rubric[index].points} points)`;
+    list.append(item);
+  }
+  addText('p', result.reasoning);
+  if (comment) addText('p', `Comment to student: ${comment}`);
+  for (const warning of warnings) addText('p', warning).className = 'ai-grader-review-warning';
+
+  let decision = 'stop';
+  for (const [value, label] of [['stop', 'Stop'], ['skip', 'Skip submission'], ['approve', 'Approve and apply']]) {
+    const button = addText('button', label);
+    button.type = 'button';
+    if (value === 'stop') button.autofocus = true;
+    if (value === 'approve') button.disabled = warnings.length > 0 || !result.rubricItemIndexes.length;
+    button.addEventListener('click', event => {
+      if (event.isTrusted && dialog.open && !button.disabled) {
+        decision = value;
+        dialog.close();
+      }
+    });
+  }
+  document.body.append(dialog);
+  return new Promise(resolve => {
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      resolve(decision);
+    }, { once: true });
+    dialog.showModal();
+  });
 }
 
 // Extract current question from dropdown
 function getCurrentQuestion() {
-  console.log('');
-  console.log('═══════════════════════════════════════════════════════');
-  console.log('🔍 EXTRACTING CURRENT QUESTION FROM PAGE');
-  console.log('═══════════════════════════════════════════════════════');
 
   // Strategy 1: Look for select dropdown
   const dropdowns = document.querySelectorAll('select');
-  console.log('Strategy 1: Found', dropdowns.length, 'select dropdowns');
 
   for (let i = 0; i < dropdowns.length; i++) {
     const dropdown = dropdowns[i];
     const selectedOption = dropdown.options[dropdown.selectedIndex];
     const text = selectedOption?.text || selectedOption?.value || '';
-    console.log(`  Dropdown ${i}: "${text}"`);
 
     // Check if this looks like a question (e.g., "3: Exercise 2" or "1: Statement")
     if (text.match(/^\d+:\s*.+/)) {
-      console.log(`  ✅ FOUND QUESTION IN DROPDOWN ${i}: "${text}"`);
-      console.log('═══════════════════════════════════════════════════════');
       return text.trim();
     }
   }
 
   // Strategy 2: Look for role="combobox"
   const comboboxes = document.querySelectorAll('[role="combobox"]');
-  console.log('Strategy 2: Found', comboboxes.length, 'combobox elements');
 
   for (let i = 0; i < comboboxes.length; i++) {
     const combobox = comboboxes[i];
     const text = combobox.textContent.trim();
-    console.log(`  Combobox ${i}: "${text}"`);
 
     if (text.match(/^\d+:\s*.+/)) {
-      console.log(`  ✅ FOUND QUESTION IN COMBOBOX ${i}: "${text}"`);
-      console.log('═══════════════════════════════════════════════════════');
       return text.trim();
     }
   }
 
   // Strategy 3: Look for any element with pattern "N: Text"
-  console.log('Strategy 3: Searching all elements for pattern "N: Text"');
   const allElements = document.querySelectorAll('*');
   const candidates = [];
 
@@ -421,11 +315,6 @@ function getCurrentQuestion() {
     }
   }
 
-  console.log(`  Found ${candidates.length} candidate elements:`);
-  candidates.forEach((c, i) => {
-    console.log(`    [${i}] "${c.text}" (${c.element.tagName}.${c.element.className})`);
-  });
-
   // Prefer candidates that are in visible, prominent locations
   // (e.g., near the top, larger font, inside headings)
   for (const candidate of candidates) {
@@ -436,22 +325,16 @@ function getCurrentQuestion() {
 
     // Prefer larger font sizes (headings) and visible elements
     if (isVisible && fontSize > 12) {
-      console.log(`  ✅ SELECTED CANDIDATE: "${candidate.text}" (font-size: ${fontSize}px)`);
-      console.log('═══════════════════════════════════════════════════════');
       return candidate.text;
     }
   }
 
   // If no good candidates, just return the first one
   if (candidates.length > 0) {
-    console.log(`  ⚠️ Using first candidate: "${candidates[0].text}"`);
-    console.log('═══════════════════════════════════════════════════════');
     return candidates[0].text;
   }
 
-  console.error('  ❌ NO QUESTION FOUND - RETURNING DEFAULT');
-  console.log('═══════════════════════════════════════════════════════');
-  return 'Current Question';
+  return null;
 }
 
 // Extract rubric items from the page
@@ -518,8 +401,8 @@ async function getTotalStudents() {
     }
   }
 
-  // Default to 1 for quick testing (change to 101 for real grading)
-  return 101;
+  // When the assignment count cannot be verified, review only the current submission.
+  return 1;
 }
 
 // Detect "page X of Y" indicator — Gradescope shows e.g. "Q1 page 1 of 10"
@@ -589,7 +472,6 @@ async function captureImageAsBase64(img) {
     try {
       return { type: 'base64', data: img.toDataURL('image/png').split(',')[1] };
     } catch (e) {
-      console.warn('Canvas extract failed:', e.message);
       return null;
     }
   }
@@ -643,38 +525,19 @@ async function tryAdvanceToNextPage(previousSrc, timeoutMs = 2500) {
   return null;
 }
 
-// Wait until Gradescope finishes loading the next student's submission.
-// We check for either a fresh image src or the page indicator showing page 1.
-async function waitForNewSubmission(baseTimeoutMs = 4000) {
-  const previousImg = findCurrentPageImage();
-  const previousSrc = previousImg?.src || null;
-
-  await sleep(800); // Always give Gradescope at least this long to start the swap
-
-  const start = Date.now();
-  while (Date.now() - start < baseTimeoutMs) {
-    const img = findCurrentPageImage();
-    const newSrc = img?.src || null;
+// Require a change in submission identity before reusing the page.
+async function waitForNewSubmission(previousUrl, previousSrc) {
+  const deadline = Date.now() + 7000;
+  await sleep(500);
+  while (Date.now() < deadline) {
+    const image = findCurrentPageImage();
     const pageInfo = getPageInfo();
-
-    // New submission loaded if the image src changed AND the page indicator
-    // shows we're on page 1 of however many pages this student has
-    if (newSrc && newSrc !== previousSrc && (!pageInfo || pageInfo.current === 1)) {
-      // Wait for the actual image bytes to be ready
-      if (img.tagName === 'IMG' && !img.complete) {
-        await new Promise(resolve => {
-          const done = () => resolve();
-          img.addEventListener('load', done, { once: true });
-          img.addEventListener('error', done, { once: true });
-          setTimeout(done, 1500);
-        });
-      }
-      console.log(`✓ New submission loaded (${Date.now() - start}ms after click)`);
-      return;
-    }
+    if (location.href !== previousUrl &&
+        (findNoPagesSelectedMessage() || (image?.src && image.src !== previousSrc &&
+         image.complete && (!pageInfo || pageInfo.current === 1)))) return;
     await sleep(200);
   }
-  console.warn(`⚠️ waitForNewSubmission timed out after ${baseTimeoutMs}ms — proceeding anyway`);
+  throw new Error('Could not confirm the next submission loaded. Navigate to it and restart.');
 }
 
 // Wait for the page image to change after a navigation key press
@@ -695,13 +558,13 @@ async function waitForPageImageChange(previousSrc, timeoutMs = 4000) {
     }
     await sleep(150);
   }
-  return findCurrentPageImage();
+  return null;
 }
 
 // Helper: scan DOM for the "did not select any pages" filler message
 function findNoPagesSelectedMessage() {
   return Array.from(document.querySelectorAll('*')).find(el => {
-    const text = el.textContent.toLowerCase();
+    const text = el.childElementCount === 0 ? el.textContent.toLowerCase() : '';
     return text.includes('did not select any pages for this question') ||
            text.includes("didn't select any pages for this question");
   });
@@ -709,14 +572,12 @@ function findNoPagesSelectedMessage() {
 
 // Extract current student's submission data — handles multi-page papers
 async function extractSubmissionData() {
-  const studentName = document.querySelector('[class*="student"]')?.textContent.trim() || 'Current Student';
 
   // Wait for the page state to settle. After clicking "Next student",
   // Gradescope can briefly show neither the page indicator NOR the filler
   // message, and the previous student's image may still be in the DOM.
   // We retry up to ~3 seconds for ANY definitive signal: filler message
   // OR a "page X of Y" indicator.
-  console.log('🔍 Waiting for submission state (filler message or page indicator)...');
   let noSelectionMessage = null;
   let pageInfo = null;
   for (let attempt = 0; attempt < 8; attempt++) {
@@ -727,10 +588,7 @@ async function extractSubmissionData() {
   }
 
   if (noSelectionMessage) {
-    console.log('✅ FILLER PAGE DETECTED: Student did not select any pages for this question');
     return {
-      studentName,
-      timestamp: new Date().toISOString(),
       images: [],
       noSubmission: true,
       totalPages: 0
@@ -738,13 +596,11 @@ async function extractSubmissionData() {
   }
 
   const totalPages = pageInfo?.total || 1;
-  console.log(`📄 Detected ${totalPages} page(s) in this submission`);
 
   const submissionImages = [];
 
   if (totalPages > 1) {
     // Multi-page submission: walk every page using K (next) / J (prev)
-    console.log(`🔄 Multi-page submission — capturing all ${totalPages} pages by navigation`);
 
     // Rewind to page 1 first
     let safety = totalPages + 5;
@@ -760,26 +616,19 @@ async function extractSubmissionData() {
     await sleep(600);
 
     for (let p = 1; p <= totalPages; p++) {
-      console.log(`📸 Capturing page ${p}/${totalPages}...`);
+      if (getPageInfo()?.current !== p) throw new Error('Could not confirm the submission page number.');
       const img = findCurrentPageImage();
-      if (img) {
-        const captured = await captureImageAsBase64(img);
-        if (captured) {
-          submissionImages.push(captured);
-          console.log(`  ✅ Page ${p} captured (${captured.type}, ${captured.data?.length || 0} bytes)`);
-        } else {
-          console.warn(`  ⚠️ Failed to capture page ${p}`);
-        }
-      } else {
-        console.warn(`  ⚠️ No image element found on page ${p}`);
-      }
+      const captured = await captureImageAsBase64(img);
+      if (!captured) throw new Error('Could not capture a submission page.');
+      submissionImages.push(captured);
 
       if (p < totalPages) {
         const currentSrc = img?.src;
         dispatchKeyPress('k', 75);
         await sleep(500);
-        if (currentSrc) await waitForPageImageChange(currentSrc, 4000);
-        else await sleep(1500);
+        if (!currentSrc || !await waitForPageImageChange(currentSrc, 4000)) {
+          throw new Error('Could not confirm that the next page loaded.');
+        }
       }
     }
   } else {
@@ -789,19 +638,18 @@ async function extractSubmissionData() {
     // by pressing K. If K advances to a new image, we're actually multi-page
     // and just got an unreliable indicator; keep capturing until K stops
     // advancing.
-    console.log('🔍 Single-page (or unknown) mode — capture + probe with K');
 
     // Wait for an image to appear
     let firstImg = findCurrentPageImage();
     for (let attempt = 0; attempt < 4 && !firstImg; attempt++) {
-      console.log(`  No image yet (attempt ${attempt + 1}/4), waiting 700ms...`);
       await sleep(700);
       firstImg = findCurrentPageImage();
     }
 
     if (firstImg) {
       const captured = await captureImageAsBase64(firstImg);
-      if (captured) submissionImages.push(captured);
+      if (!captured) throw new Error('Could not capture the visible submission page.');
+      submissionImages.push(captured);
 
       // Probe for additional pages — handles the case where the
       // "page X of Y" indicator is missing despite a multi-page submission.
@@ -810,50 +658,24 @@ async function extractSubmissionData() {
       let safety = 30;
       while (safety-- > 0) {
         const nextImg = await tryAdvanceToNextPage(currentSrc, 2000);
-        if (!nextImg) break;
+        if (!nextImg || !nextImg.src) break;
         if (seenSrcs.has(nextImg.src)) break; // Wrapped around
         seenSrcs.add(nextImg.src);
 
         const cap = await captureImageAsBase64(nextImg);
-        if (cap) submissionImages.push(cap);
+        if (!cap) throw new Error('Could not capture a submission page.');
+        submissionImages.push(cap);
         currentSrc = nextImg.src;
       }
 
-      if (submissionImages.length > 1) {
-        console.log(`  ✓ Probe found ${submissionImages.length} pages despite missing indicator`);
-      }
+      if (safety < 0) throw new Error('Could not confirm all submission pages were captured.');
     }
   }
 
-  // Final safety: if we got 0 images, do a last check for the filler message
-  // (it can render late) and, failing that, still mark this as no-submission.
-  // We MUST NOT send an empty payload to the AI — the model will hallucinate.
-  let finalNoSubmission = false;
-  if (submissionImages.length === 0) {
-    await sleep(500);
-    const lateMessage = findNoPagesSelectedMessage();
-    if (lateMessage) {
-      console.log('✅ Filler message found on late re-check — treating as no-submission');
-      finalNoSubmission = true;
-    } else {
-      console.warn('⚠️ Zero images extracted and no filler message — defaulting to no-submission to avoid AI hallucination');
-      finalNoSubmission = true;
-    }
-  }
-
-  console.log('═══════════════════════════════════════════════════════');
-  console.log('📊 IMAGE EXTRACTION SUMMARY:');
-  console.log('  - Student:', studentName);
-  console.log('  - Total pages reported:', totalPages);
-  console.log('  - Images captured:', submissionImages.length);
-  console.log('  - Marked as no-submission:', finalNoSubmission);
-  console.log('═══════════════════════════════════════════════════════');
-
+  if (!submissionImages.length) await sleep(500);
   return {
-    studentName,
-    timestamp: new Date().toISOString(),
     images: submissionImages,
-    noSubmission: finalNoSubmission,
+    noSubmission: !submissionImages.length && Boolean(findNoPagesSelectedMessage()),
     totalPages
   };
 }
@@ -868,11 +690,8 @@ function injectImageConverterScript() {
   script.src = chrome.runtime.getURL('inject-image-converter.js');
   script.onload = function() {
     this.remove();
-    console.log('✅ Image converter script injected into page context');
   };
-  script.onerror = function() {
-    console.error('❌ Failed to inject image converter script');
-  };
+  script.onerror = () => { converterScriptInjected = false; script.remove(); };
   (document.head || document.documentElement).appendChild(script);
   converterScriptInjected = true;
 }
@@ -1057,111 +876,37 @@ async function imageUrlToBase64WithCORS(imageUrl) {
 
 // Send submission to background script for AI grading
 async function gradeSubmission(submissionData, rubricItems, question, config) {
-  console.log('📤 Sending message to background worker...');
-  console.log('  - Submission images:', submissionData.images?.length || 0);
-  console.log('  - Answer key images:', config.answerKeyImages?.length || 0);
-  console.log('  - Rubric items:', rubricItems.length);
-
-  // Calculate total payload size
-  const answerKeySize = config.answerKeyImages?.reduce((sum, img) => sum + img.length, 0) || 0;
-  const submissionSize = submissionData.images?.reduce((sum, img) => {
-    return sum + (img.data?.length || 0);
-  }, 0) || 0;
-  const totalSizeMB = (answerKeySize + submissionSize) / (1024 * 1024);
-  console.log(`  - Total payload size: ${totalSizeMB.toFixed(2)} MB`);
-
-  return new Promise((resolve, reject) => {
-    try {
-      chrome.runtime.sendMessage({
-        action: 'gradeSubmission',
-        data: {
-          submissionData,
-          rubricItems,
-          question,
-          rubricText: config.rubricText,
-          answerKeyImages: config.answerKeyImages
-        }
-      }, (response) => {
-        console.log('📥 Received response from background worker:', response);
-
-        if (chrome.runtime.lastError) {
-          console.error('❌ Chrome runtime error:', chrome.runtime.lastError);
-          reject(new Error(chrome.runtime.lastError.message));
-        } else if (!response) {
-          console.error('❌ No response received from background worker');
-          reject(new Error('No response from background worker - it may have crashed'));
-        } else if (response.error) {
-          console.error('❌ Background worker returned error:', response.error);
-          reject(new Error(response.error));
-        } else {
-          console.log('✅ Grading successful');
-          resolve(response);
-        }
-      });
-    } catch (error) {
-      console.error('❌ Exception when sending message:', error);
-      reject(error);
+  const response = await chrome.runtime.sendMessage({
+    action: 'gradeSubmission',
+    data: {
+      submissionData: {
+        images: submissionData.images,
+        totalPages: submissionData.totalPages,
+        noSubmission: submissionData.noSubmission
+      },
+      rubricItems: rubricItems.map(({ label, points }) => ({ label, points })),
+      question,
+      revision: config.revision
     }
   });
+  if (response?.error) throw new Error(response.error);
+  if (!response) throw new Error('The inference worker stopped responding. Retry after the server starts.');
+  return response;
 }
 
-// Select rubric item — uses Gradescope's 1-9,0 keyboard shortcuts for the
-// first 10 items, and clicks the toggle button directly for items beyond that.
-async function selectRubricItem(index, rubricItems) {
-  if (index < 0 || index >= rubricItems.length) {
-    throw new Error(`Invalid rubric item index: ${index}`);
-  }
+function rubricItemSelected(element) {
+  return element.classList.contains('rubricItem--key-applied') || element.getAttribute('aria-pressed') === 'true';
+}
 
-  const item = rubricItems[index];
-  console.log(`Attempting to select rubric item ${index}:`, item.label, item.points);
-
-  if (index < 10) {
-    // Gradescope keys: index 0→"1", 1→"2", ..., 8→"9", 9→"0"
-    const digit = (index + 1) % 10;
-    const keyToPress = String(digit);
-    const keyCode = 48 + digit;
-
-    console.log(`Using keyboard shortcut: pressing "${keyToPress}" (index ${index})`);
-
-    document.dispatchEvent(new KeyboardEvent('keydown', {
-      key: keyToPress, code: `Digit${keyToPress}`,
-      keyCode, which: keyCode, bubbles: true, cancelable: true, view: window
-    }));
-    await sleep(100);
-    document.dispatchEvent(new KeyboardEvent('keyup', {
-      key: keyToPress, code: `Digit${keyToPress}`,
-      keyCode, which: keyCode, bubbles: true, cancelable: true, view: window
-    }));
-  } else {
-    // No keyboard shortcut available — click the toggle button directly
-    console.log(`Index ${index} > 9, clicking rubric toggle button directly`);
-    if (!item.element) {
-      throw new Error(`No clickable element for rubric item ${index}`);
-    }
-    item.element.scrollIntoView({ block: 'center' });
-    await sleep(150);
-    item.element.click();
-  }
-
-  await sleep(500);
-
-  if (item.element) {
-    const isSelected = item.element.classList.contains('rubricItem--key-applied') ||
-                       item.element.getAttribute('aria-pressed') === 'true';
-    console.log('Selection confirmed:', isSelected);
-
-    // Retry once with a direct click if the selection didn't register
-    if (!isSelected) {
-      console.warn('⚠️ Selection did not register — retrying with direct click');
-      try {
-        item.element.scrollIntoView({ block: 'center' });
-        await sleep(150);
-        item.element.click();
-        await sleep(400);
-      } catch (e) {
-        console.warn('Direct click retry failed:', e.message);
-      }
-    }
+async function selectRubricItem(index) {
+  const element = extractRubricItems()[index]?.element;
+  if (!element?.isConnected) throw new Error('The rubric changed before the selection could be applied.');
+  if (rubricItemSelected(element)) return;
+  element.click();
+  await sleep(400);
+  const updated = extractRubricItems()[index]?.element;
+  if (!updated || !rubricItemSelected(updated)) {
+    throw new Error('Could not verify the applied rubric item. Check the submission before retrying.');
   }
 }
 
@@ -1196,17 +941,16 @@ function findCommentTextarea() {
 // Type `text` into Gradescope's comment box. Gradescope uses React, so setting
 // .value directly does NOT trigger a re-render — we have to call the native
 // value setter and dispatch an 'input' event for React to pick up the change.
-async function writeStudentComment(text) {
+async function writeStudentComment(text, sameSubmission) {
   if (!text || !text.trim()) return false;
 
   const textarea = findCommentTextarea();
   if (!textarea) {
-    console.warn('💬 Comment textarea not found — skipping comment for this student');
     return false;
   }
 
   textarea.focus();
-  await sleep(50);
+  if (!sameSubmission() || !textarea.isConnected) return false;
 
   const setter = Object.getOwnPropertyDescriptor(
     window.HTMLTextAreaElement.prototype, 'value'
@@ -1218,7 +962,6 @@ async function writeStudentComment(text) {
   // Some Gradescope panels save on blur; nudge it.
   await sleep(100);
   textarea.dispatchEvent(new Event('blur', { bubbles: true }));
-  console.log(`💬 Wrote comment (${text.length} chars):`, text);
   return true;
 }
 
@@ -1252,7 +995,6 @@ async function clickNextButton() {
     throw new Error('Could not find "Next" button (distinct from "Next Ungraded")');
   }
 
-  console.log('Clicking sequential Next button:', nextButton.textContent.trim());
   nextButton.click();
 }
 
@@ -1279,7 +1021,6 @@ function updateStatus(message, type = 'info') {
     statusElement.textContent = message;
     statusElement.className = `status-text status-${type}`;
   }
-  console.log(`[${type}] ${message}`);
 }
 
 // Helper: sleep function
